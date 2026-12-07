@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+logs/
+MUJOCO_LOG.TXT
+# resume state (replay buffers) never goes in the repo
+results/**/resume/
+*.npz
+results/**/ckpt_*_tmp*

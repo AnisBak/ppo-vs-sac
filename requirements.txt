@@ -1,0 +1,13 @@
+# Install PyTorch first (CPU build):  pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+gymnasium[mujoco]==1.4.0
+mujoco==4.0.1
+numpy
+pandas
+scipy
+matplotlib
+stable-baselines3
+imageio
+imageio-ffmpeg
+python-pptx
+pytest
