@@ -4,9 +4,9 @@ Run the experiment grid as a restartable job queue with fixed concurrency.
 Grid (Part 1 design):
   main      PPO and SAC x {HalfCheetah, Hopper, Walker2d} x seeds 1-5           (30 runs)
   ablation  SAC fixed alpha=0.2 x {HalfCheetah, Hopper} x seeds 1-3             ( 6 runs)
-Split:
-  --where laptop : all PPO, SAC seeds 1-3, ablation   (24 runs)
-  --where colab  : SAC seeds 4-5                      ( 6 runs; run via colab/run_sac.ipynb)
+Split (revised after benchmarking: SAC costs ~12.5 h per run on the laptop vs ~3.8 h on a Colab T4):
+  --where laptop : all PPO, SAC seeds 1-2             (21 runs)
+  --where colab  : SAC seeds 3-5, ablation            (15 runs; run via colab/run_sac.ipynb)
   --where all    : everything on this machine (fallback if Colab is unavailable)
 
 Finished runs (done.json present) are skipped, so the queue can simply be
@@ -47,7 +47,7 @@ def build_jobs(where: str, total_steps: int):
             args += ["--resume", "--ckpt-dir", os.path.join(LOCAL_RESUME, name)]
         jobs.append({"name": name, "args": args + list(extra), "dir": run_dir(algo, env, seed, tag)})
 
-    sac_seeds = {"laptop": [1, 2, 3], "colab": [4, 5], "all": [1, 2, 3, 4, 5]}[where]
+    sac_seeds = {"laptop": [1, 2], "colab": [3, 4, 5], "all": [1, 2, 3, 4, 5]}[where]
     if where in ("laptop", "all"):
         for seed in range(1, 6):                       # PPO first: cheap, gives early results
             for env in ENVS:
@@ -55,7 +55,7 @@ def build_jobs(where: str, total_steps: int):
     for seed in sac_seeds:                             # SAC seed-major, so 3-seed results complete first
         for env in ENVS:
             add("sac", env, seed)
-    if where in ("laptop", "all"):
+    if where in ("colab", "all"):
         for seed in (1, 2, 3):
             for env in ("HalfCheetah-v5", "Hopper-v5"):
                 add("sac", env, seed, tag="_alpha0.2", extra=["--fixed-alpha", "0.2"])
