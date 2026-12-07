@@ -75,6 +75,7 @@ def main():
     p.add_argument("--env", default="HalfCheetah-v5")
     p.add_argument("--sac-steps", type=int, default=3_000)
     p.add_argument("--ppo-steps", type=int, default=20_480)
+    p.add_argument("--out", default=None, help="output JSON (default: results/benchmark_speed.json)")
     a = p.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
@@ -90,8 +91,9 @@ def main():
               f"({a.workers} concurrent workers)", flush=True)
     results["sac_over_ppo"] = results["sac"]["sec_per_1k_steps"] / results["ppo"]["sec_per_1k_steps"]
     print(f"SAC / PPO cost ratio: {results['sac_over_ppo']:.1f}x")
-    os.makedirs(os.path.join(root, "results"), exist_ok=True)
-    with open(os.path.join(root, "results", "benchmark_speed.json"), "w") as f:
+    out = a.out or os.path.join(root, "results", "benchmark_speed.json")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w") as f:
         json.dump(results, f, indent=2)
 
 

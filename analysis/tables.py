@@ -55,7 +55,7 @@ def compute_table(m, bench):
                          f"{np.nanmedian(g.hours_to_thr):.2f}"})
     df = pd.DataFrame(rows)
     if bench:
-        df.attrs["benchmark"] = (f"Benchmark ({bench['workers']} concurrent workers): PPO "
+        df.attrs["benchmark"] = (f"Benchmark [{bench.get('source', '')}] ({bench['workers']} concurrent workers): PPO "
                                  f"{bench['ppo']['hours_per_1M_steps']:.2f} h / 1M steps, SAC "
                                  f"{bench['sac']['hours_per_1M_steps']:.2f} h / 1M steps "
                                  f"({bench['sac_over_ppo']:.1f}x)")
@@ -144,8 +144,13 @@ def main():
     rand = load_random_baseline()
     m = per_run_metrics(ev, rand)
     m.to_csv(os.path.join(FIG, "per_run_metrics.csv"), index=False)
-    bp = os.path.join(ROOT, "results", "benchmark_speed.json")
-    bench = json.load(open(bp)) if os.path.exists(bp) else None
+    # Compute evidence for H2: same-machine CPU benchmark from the Kaggle CPU session (laptop as fallback).
+    bench = None
+    for name in ("benchmark_speed_kaggle_cpu.json", "benchmark_speed_laptop.json"):
+        bp = os.path.join(ROOT, "results", name)
+        if os.path.exists(bp):
+            bench = {**json.load(open(bp)), "source": name}
+            break
     save(main_table(m), "table_main_results")
     save(compute_table(m, bench), "table_compute")
     save(hypotheses(m, bench), "table_hypotheses")

@@ -27,6 +27,7 @@ import torch
 from common.env_utils import make_env
 from common.evaluation import Evaluator
 from common.logger import RunLogger, Timer, truncate_csv_after
+from common.stopping import STOPPED_EXIT_CODE, StopSignal
 from common.seeding import DEMO_CKPTS, EVAL_EVERY, ckpt_name, rng_state, set_rng_state, set_seed
 from sac.config import SACConfig
 from sac.replay_buffer import ReplayBuffer
@@ -51,6 +52,7 @@ def parse_args():
     p.add_argument("--resume", action="store_true", help="save/load full training state")
     p.add_argument("--ckpt-dir", default=None, help="where resume state lives (default: <run>/resume)")
     p.add_argument("--resume-every", type=int, default=50_000)
+    p.add_argument("--stop-file", default=None, help="if this file appears, save resume state and exit (code 3)")
     a = p.parse_args()
     cfg = SACConfig(env_id=a.env, total_timesteps=a.total_steps, seed=a.seed, results_dir=a.results_dir,
                     learning_starts=a.learning_starts)
@@ -125,6 +127,14 @@ def main():
     last_eval = evaluate(0) if not resuming else float("nan")
     obs, _ = env.reset(seed=cfg.seed + start_step)
     stats_acc, n_acc = None, 0
+    stopper = StopSignal(a.stop_file)
+
+    def snapshot(step):
+        timer.pause()
+        save_resume(ckpt_dir, agent, buffer, {"global_step": step, "rng": rng_state(),
+                                              "recent_returns": recent_returns,
+                                              "train_time_s": timer.train, "wall_time_s": timer.wall})
+        timer.resume()
 
     for global_step in range(start_step + 1, cfg.total_timesteps + 1):
         # ---- Act ----
@@ -167,11 +177,15 @@ def main():
         if global_step in DEMO_CKPTS:
             save_policy(os.path.join(out_dir, ckpt_name(global_step)), agent, obs_dim, act_dim, cfg, global_step)
         if a.resume and global_step % a.resume_every == 0 and global_step < cfg.total_timesteps:
-            timer.pause()
-            save_resume(ckpt_dir, agent, buffer, {"global_step": global_step, "rng": rng_state(),
-                                                  "recent_returns": recent_returns,
-                                                  "train_time_s": timer.train, "wall_time_s": timer.wall})
-            timer.resume()
+            snapshot(global_step)
+        if global_step % LOG_EVERY == 0 and global_step < cfg.total_timesteps and stopper.requested():
+            if a.resume:
+                snapshot(global_step)
+            log.close()
+            evaluator.close()
+            env.close()
+            print(f"Stop requested: saved resume state at step {global_step}; exiting.", flush=True)
+            raise SystemExit(STOPPED_EXIT_CODE)
 
     final_step = cfg.total_timesteps
     if final_step % a.eval_every != 0:

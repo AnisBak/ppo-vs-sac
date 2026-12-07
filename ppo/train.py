@@ -9,8 +9,14 @@ One iteration = one PPO update:
 Every 10,000 env steps the current policy is evaluated for 10 deterministic
 episodes on a separate environment (common/evaluation.py).
 
+Resumable runs: with --resume, the training state (model, optimiser, obs/reward
+normaliser statistics, RNG, counters) is saved at update boundaries every
+--resume-every updates and when a stop is requested (SIGTERM or --stop-file).
+A resumed run starts a fresh episode (the env itself cannot be snapshotted).
+
 Usage:
     python -m ppo.train --env Hopper-v5 --seed 1
+    python -m ppo.train --env Hopper-v5 --seed 1 --resume --ckpt-dir /kaggle/working/resume/ppo_Hopper-v5_seed1
 """
 import argparse
 import json
@@ -19,10 +25,11 @@ import os
 import numpy as np
 import torch
 
-from common.env_utils import ObsNormalizer, find_wrapper, make_env
+from common.env_utils import ObsNormalizer, RewardScaler, find_wrapper, make_env
 from common.evaluation import Evaluator
-from common.logger import RunLogger, Timer
-from common.seeding import DEMO_CKPTS, EVAL_EVERY, ckpt_name, set_seed
+from common.logger import RunLogger, Timer, truncate_csv_after
+from common.seeding import DEMO_CKPTS, EVAL_EVERY, ckpt_name, rng_state, set_rng_state, set_seed
+from common.stopping import STOPPED_EXIT_CODE, StopSignal
 from ppo.buffer import RolloutBuffer
 from ppo.config import PPOConfig
 from ppo.networks import ActorCritic
@@ -40,10 +47,15 @@ def parse_args() -> PPOConfig:
     p.add_argument("--results-dir", default=PPOConfig.results_dir)
     p.add_argument("--eval-every", type=int, default=EVAL_EVERY)
     p.add_argument("--tag", default="", help="suffix for the run directory")
+    p.add_argument("--device", default="cpu", help="accepted for queue compatibility; PPO always runs on CPU")
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--ckpt-dir", default=None, help="resume state location (default: <run>/resume)")
+    p.add_argument("--resume-every", type=int, default=25, help="updates between resume snapshots")
+    p.add_argument("--stop-file", default=None)
     a = p.parse_args()
     cfg = PPOConfig(env_id=a.env, total_timesteps=a.total_steps, seed=a.seed, results_dir=a.results_dir)
     cfg.tag, cfg.eval_every = a.tag, a.eval_every
-    return cfg
+    return cfg, a
 
 
 def save_ckpt(path, model, env, obs_dim, act_dim, cfg, step):
@@ -54,7 +66,7 @@ def save_ckpt(path, model, env, obs_dim, act_dim, cfg, step):
 
 
 def main():
-    cfg = parse_args()
+    cfg, a = parse_args()
     set_seed(cfg.seed)
     torch.set_num_threads(1)  # small MLPs run fastest single-threaded on CPU
     out_dir = os.path.join(cfg.results_dir, f"{cfg.env_id}_seed{cfg.seed}{cfg.tag}")
@@ -62,8 +74,12 @@ def main():
     if os.path.exists(os.path.join(out_dir, "done.json")):
         print(f"{out_dir} already finished (done.json exists); nothing to do.", flush=True)
         return
-    with open(os.path.join(out_dir, "config.json"), "w") as f:
-        json.dump({**cfg.to_dict(), "algo": "ppo", "tag": cfg.tag}, f, indent=2)
+    ckpt_dir = a.ckpt_dir or os.path.join(out_dir, "resume")
+    state_path = os.path.join(ckpt_dir, "state.pt")
+    resuming = a.resume and os.path.exists(state_path)
+    if not resuming:
+        with open(os.path.join(out_dir, "config.json"), "w") as f:
+            json.dump({**cfg.to_dict(), "algo": "ppo", "tag": cfg.tag, "device": "cpu"}, f, indent=2)
 
     env = make_env(cfg.env_id, cfg.gamma, cfg.seed, cfg.obs_clip, cfg.reward_clip, training=True)
     obs_dim, act_dim = env.observation_space.shape[0], env.action_space.shape[0]
@@ -71,8 +87,37 @@ def main():
     agent = PPOAgent(model, cfg)
     buffer = RolloutBuffer(cfg.num_steps, obs_dim, act_dim)
     evaluator = Evaluator(cfg.env_id, normalize_obs=True)
-    log = RunLogger(out_dir, TRAIN_FIELDS)
     obs_norm = find_wrapper(env, ObsNormalizer)
+    rew_scaler = find_wrapper(env, RewardScaler)
+    stopper = StopSignal(a.stop_file)
+
+    start_update, global_step, recent_returns, timer = 1, 0, [], Timer()
+    if resuming:
+        st = torch.load(state_path, weights_only=False)
+        model.load_state_dict(st["model"])
+        agent.optimizer.load_state_dict(st["optimizer"])
+        obs_norm.rms.load_state_dict(st["obs_rms"])
+        rew_scaler.rms.load_state_dict(st["rew_rms"])
+        set_rng_state(st["rng"])
+        start_update, global_step = st["update"] + 1, st["global_step"]
+        recent_returns = st["recent_returns"]
+        timer = Timer(offset=st["train_time_s"], wall_offset=st["wall_time_s"])
+        for name in ("eval.csv", "train.csv", "episodes.csv"):
+            truncate_csv_after(os.path.join(out_dir, name), global_step)
+        print(f"Resumed from update {st['update']} (step {global_step})", flush=True)
+    log = RunLogger(out_dir, TRAIN_FIELDS, append=resuming)
+
+    def snapshot(update, step):
+        timer.pause()
+        os.makedirs(ckpt_dir, exist_ok=True)
+        tmp = state_path + ".tmp"
+        torch.save({"model": model.state_dict(), "optimizer": agent.optimizer.state_dict(),
+                    "obs_rms": obs_norm.rms.state_dict(), "rew_rms": rew_scaler.rms.state_dict(),
+                    "rng": rng_state(), "update": update, "global_step": step,
+                    "recent_returns": recent_returns[-10:],
+                    "train_time_s": timer.train, "wall_time_s": timer.wall}, tmp)
+        os.replace(tmp, state_path)
+        timer.resume()
     print(f"PPO {cfg.env_id} seed {cfg.seed}: obs_dim={obs_dim}, act_dim={act_dim}, updates={cfg.num_updates}",
           flush=True)
 
@@ -85,12 +130,11 @@ def main():
         timer.resume()
         return log.log_eval(step, timer.wall, timer.train, returns)
 
-    timer = Timer()
-    obs, _ = env.reset(seed=cfg.seed)
-    done, global_step, recent_returns, last_eval = 0.0, 0, [], float("nan")
-    last_eval = evaluate(0)
+    obs, _ = env.reset(seed=cfg.seed + global_step)
+    done = 0.0
+    last_eval = evaluate(0) if not resuming else float("nan")
 
-    for update in range(1, cfg.num_updates + 1):
+    for update in range(start_update, cfg.num_updates + 1):
         lr = agent.set_lr(1.0 - (update - 1) / cfg.num_updates)
 
         # ---------------- 1. Rollout ----------------
@@ -144,6 +188,17 @@ def main():
                          "update": update, "lr": lr, **stats,
                          "action_std": float(model.actor_logstd.exp().mean().item()),
                          "mean_return_last10": mean10})
+        if a.resume and update % a.resume_every == 0 and update < cfg.num_updates:
+            snapshot(update, global_step)
+        if update < cfg.num_updates and stopper.requested():
+            if a.resume:
+                snapshot(update, global_step)
+            log.close()
+            evaluator.close()
+            env.close()
+            print(f"Stop requested: saved resume state at update {update} (step {global_step}); exiting.",
+                  flush=True)
+            raise SystemExit(STOPPED_EXIT_CODE)
         if update % 10 == 0 or update == 1:
             print(f"upd {update:4d}/{cfg.num_updates} step {global_step:8d} | train ret(10) {mean10:8.1f} | "
                   f"eval {last_eval:8.1f} | kl {stats['approx_kl']:.4f} ev {stats['explained_var']:.3f} | "
@@ -153,10 +208,13 @@ def main():
         evaluate(global_step)
     save_ckpt(os.path.join(out_dir, "final.pt"), model, env, obs_dim, act_dim, cfg, global_step)
     with open(os.path.join(out_dir, "done.json"), "w") as f:
-        json.dump({"global_step": global_step, "wall_time_s": timer.wall, "train_time_s": timer.train}, f)
+        json.dump({"global_step": global_step, "wall_time_s": timer.wall, "train_time_s": timer.train,
+                   "device": "cpu"}, f)
     log.close()
     evaluator.close()
     env.close()
+    if os.path.exists(state_path):
+        os.remove(state_path)
     print(f"Done in {timer.wall / 60:.1f} min (train {timer.train / 60:.1f} min). Results in {out_dir}",
           flush=True)
 
