@@ -1,7 +1,7 @@
 {
   "workers": 4,
   "env": "HalfCheetah-v5",
-  "machine": "A5263",
+  "machine": "laptop: Intel i7-1195G7 (4 cores / 8 threads), CPU only",
   "ppo": {
     "sec_per_1k_steps": 2.590035257570378,
     "hours_per_1M_steps": 0.7194542382139938,

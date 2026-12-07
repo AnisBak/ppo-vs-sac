@@ -12,6 +12,7 @@ Usage:
 import argparse
 import json
 import os
+import platform
 import subprocess
 import sys
 import time
@@ -77,7 +78,7 @@ def main():
     a = p.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
-    results = {"workers": a.workers, "env": a.env, "machine": os.environ.get("COMPUTERNAME", "")}
+    results = {"workers": a.workers, "env": a.env, "machine": platform.processor()}
     for algo, steps in (("ppo", a.ppo_steps), ("sac", a.sac_steps)):
         procs = [subprocess.Popen([sys.executable, "-c", WORKER, algo, a.env, str(steps)], cwd=root, env=env,
                                   stdout=subprocess.PIPE, text=True) for _ in range(a.workers)]
