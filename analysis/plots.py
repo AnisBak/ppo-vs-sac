@@ -6,6 +6,7 @@ All result figures (written to figures/). Regenerate from results/ alone:
 import os
 
 import matplotlib
+import matplotlib.ticker
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -145,6 +146,39 @@ def ablation(ev):
     plt.close(fig)
 
 
+def compute_and_validation():
+    """Left: same-machine CPU cost per 1M steps (H2). Right: our SAC vs Stable-Baselines3 SAC at 200k steps."""
+    import json
+    bp = os.path.join(ROOT, "results", "benchmark_speed_kaggle_cpu.json")
+    val = os.path.join(ROOT, "results", "validation")
+    if not (os.path.exists(bp) and os.path.isdir(val)):
+        return
+    bench = json.load(open(bp))
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(14, 5))
+    hrs = [bench["ppo"]["hours_per_1M_steps"], bench["sac"]["hours_per_1M_steps"]]
+    bars = a1.bar(["PPO", "SAC"], hrs, color=[COLORS["PPO"], COLORS["SAC"]])
+    for b, h in zip(bars, hrs):
+        a1.text(b.get_x() + b.get_width() / 2, h + 0.2, f"{h:.2f} h", ha="center")
+    a1.set_ylabel("CPU hours per 1M environment steps")
+    a1.set_title(f"Training cost, same Kaggle CPU ({bench['workers']} parallel jobs): "
+                 f"SAC {bench['sac_over_ppo']:.1f}x", fontsize=13)
+    a1.grid(alpha=0.3, axis="y")
+    for impl, color in (("ours", COLORS["SAC"]), ("sb3", "black")):
+        for i, run in enumerate(sorted(os.listdir(os.path.join(val, impl)))):
+            d = pd.read_csv(os.path.join(val, impl, run, "eval.csv"))
+            a2.plot(d.global_step, d.eval_mean, color=color, ls="-" if i == 0 else "--", lw=2,
+                    label=f"{'our SAC' if impl == 'ours' else 'Stable-Baselines3 SAC'}, seed {i + 1}")
+    a2.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v / 1e3:.0f}k"))
+    a2.set_title("Validation: HalfCheetah-v5, 200k steps", fontsize=13)
+    a2.set_xlabel("environment steps")
+    a2.set_ylabel("evaluation return (10 episodes)")
+    a2.legend()
+    a2.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG, "compute_and_validation.png"), dpi=150)
+    plt.close(fig)
+
+
 def main():
     os.makedirs(FIG, exist_ok=True)
     ev = load_eval()
@@ -153,8 +187,7 @@ def main():
     m = per_run_metrics(ev, rand)
     main_ev = ev[ev.variant.isin(["PPO", "SAC"])]
     learning_curves(main_ev, rand)
-    # Wall-clock comparison uses laptop runs only (identical hardware and concurrency).
-    learning_curves(main_ev[main_ev.device == "cpu"], rand, x="hours", fname="learning_curves_wallclock.png")
+    compute_and_validation()   # cost comparison uses the same-machine CPU benchmark (SAC trained on GPU)
     per_seed(main_ev, rand)
     iqm_bars(m[m.variant.isin(["PPO", "SAC"])], rand)
     ablation(ev)

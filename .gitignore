@@ -8,3 +8,4 @@ MUJOCO_LOG.TXT
 results/**/resume/
 *.npz
 results/**/ckpt_*_tmp*
+bash.exe.stackdump

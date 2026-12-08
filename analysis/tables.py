@@ -96,8 +96,15 @@ def hypotheses(m, bench):
     elif len(cpu[cpu.variant == "SAC"]) and len(cpu[cpu.variant == "PPO"]):
         ratio = cpu[cpu.variant == "SAC"].train_hours.mean() / cpu[cpu.variant == "PPO"].train_hours.mean()
     if ratio is not None:
-        per_h = {env: (cpu[(cpu.env == env) & (cpu.variant == "SAC")].return_per_cpu_h.mean(),
-                       cpu[(cpu.env == env) & (cpu.variant == "PPO")].return_per_cpu_h.mean()) for env in ENVS}
+        def sac_per_h(env):
+            s = cpu[(cpu.env == env) & (cpu.variant == "SAC")]
+            if len(s):
+                return s.return_per_cpu_h.mean()
+            # SAC trained on GPU: convert with the same-machine CPU benchmark (hours per 1M steps)
+            g = m[(m.env == env) & (m.variant == "SAC")]
+            return g.final.mean() / bench["sac"]["hours_per_1M_steps"] if bench and len(g) else np.nan
+        per_h = {env: (sac_per_h(env), cpu[(cpu.env == env) & (cpu.variant == "PPO")].return_per_cpu_h.mean())
+                 for env in ENVS}
         narrower = [env for env, (s, p) in per_h.items() if np.isfinite(s) and np.isfinite(p) and s <= p]
         out.append({"hypothesis": "H2", "env": "all",
                     "evidence": f"SAC costs {ratio:.1f}x more time per step; PPO has higher return per "

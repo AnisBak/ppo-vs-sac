@@ -1,0 +1,7 @@
+env,algo,seeds,final IQM [95% CI],return @300k (mean),norm. AUC,success rate,steps to threshold (median),across-seed std,large drops (mean)
+HalfCheetah-v5,PPO,5,"1,805 [1,761, 1,873]","1,446",0.14,0%,-,55,1.8
+HalfCheetah-v5,SAC,3,"10,607 [9,287, 11,569]","8,492",0.72,100%,50k,"1,182",0.7
+Hopper-v5,PPO,5,"2,995 [1,861, 3,646]","2,257",0.66,100%,170k,971,8.0
+Hopper-v5,SAC,3,"3,043 [2,454, 3,437]","2,896",0.67,100%,150k,520,11.3
+Walker2d-v5,PPO,5,"3,137 [1,287, 4,774]","1,516",0.43,80%,390k,"1,670",4.4
+Walker2d-v5,SAC,2,"4,210 [4,185, 4,235]","1,360",0.52,100%,325k,36,6.0
