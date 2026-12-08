@@ -345,7 +345,7 @@ s = slide("Hypotheses: what held and what did not", "5 · Results",
           "seed counts. H2 is supported: on the same Kaggle CPU, SAC costs 14.5 times more per step, far beyond my "
           "4-times threshold, and per CPU-hour PPO wins on every task. H3 is not supported, the opposite happened: "
           "PPO had the larger spread across seeds, one PPO Walker2d seed never learned to walk, and two Hopper seeds "
-          "got stuck near 1,600. SAC did show more large within-run drops on Hopper, so it is noisier within a run "
+          "got stuck below 2,000. SAC did show more large within-run drops on Hopper, so it is noisier within a run "
           "but more consistent across seeds. H4 could not be tested.")
 verdict = {"supported": "✔ supported", "not supported": "✘ not supported", "partly supported": "~ partly"}
 rows = [["H1", "SAC > PPO at 300k and 1M; biggest gap HalfCheetah",
@@ -364,7 +364,7 @@ _text(s, Inches(0.5), Inches(5.4), Inches(9.0), Inches(1.4), [
 # ----------------------------------------------------------------------------------------------- 12 stability
 s = slide("Stability across seeds", "5 · Results",
           "(~50 s) This figure shows every individual seed. You can see why H3 failed. PPO on Walker2d ranges from "
-          "about 750 to 5,000 depending on the seed, and on Hopper two seeds plateau around 1,600. SAC's seeds stay "
+          "about 750 to 5,000 depending on the seed, and on Hopper two seeds stall below 2,000. SAC's seeds stay "
           "together, although the Hopper curves have sharp temporary drops, which is the instability I expected for "
           "Q-learning when episodes end in falls. The practical lesson is that a single PPO run can be very "
           "misleading on these tasks.")
