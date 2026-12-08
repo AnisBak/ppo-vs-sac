@@ -1,0 +1,20 @@
+{
+  "env_id": "HalfCheetah-v5",
+  "seed": 2,
+  "total_timesteps": 200000,
+  "buffer_size": 1000000,
+  "batch_size": 256,
+  "learning_starts": 5000,
+  "updates_per_step": 1,
+  "learning_rate": 0.0003,
+  "gamma": 0.99,
+  "tau": 0.005,
+  "autotune": true,
+  "alpha": 0.2,
+  "target_entropy_scale": 1.0,
+  "hidden_size": 256,
+  "results_dir": "/kaggle/working/results/validation/ours",
+  "algo": "sac",
+  "tag": "",
+  "device": "cuda"
+}
